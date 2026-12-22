@@ -1,26 +1,30 @@
 # Synapstock
 
-전업 투자자 한 분이 매일 종목별 뉴스와 공시, 리포트를 찾아 정리하는 데 드는 시간을 줄이고 싶어 하셨습니다. 이 작업을 자동화하고, 모아 둔 자료를 의뢰인 PC에서 바로 조회할 수 있도록 [FastAPI로 대시보드](src/evenezer/presentation/web/server.py)를 만들었습니다.
+개인 투자자가 매일 찾아보던 종목 리포트와 공시를 자동으로 모으고, 테마별 등락과 분기 실적을 확인할 수 있게 만든 웹 대시보드입니다.
 
-2025년 10월부터 2026년 8월까지 진행한 개인 외주로, 의뢰인과 필요한 기능을 정하는 일부터 개발, 설치, 운영까지 혼자 맡았습니다.
+- 2025.10 ~ 2026.08 · 개인 외주, 1인 개발
+- 의뢰인과 필요한 기능을 정하고 수집 프로그램부터 웹 화면, 의뢰인 PC 설치와 운영까지 맡았습니다.
+- Python, FastAPI, SQLite, Google Drive API, WebSocket
 
-대시보드에서는 테마별 등락을 히트맵으로 훑어보고 개별 종목의 뉴스와 분기 실적을 확인할 수 있습니다. Miro 보드도 연동해 관심 종목의 배치와 상태를 갱신할 수 있게 했습니다.
+## 주요 기능
 
-## 수집한 데이터를 의뢰인 PC로 옮기는 방식
+- [테마별 히트맵](src/evenezer/presentation/web/routes/heatmap_routes.py)으로 여러 종목의 등락을 한눈에 볼 수 있습니다.
+- [분기 실적 조회](src/evenezer/presentation/web/routes/financial_routes.py)에서 기존 흑자 기업과 흑자로 돌아선 기업을 따로 볼 수 있습니다.
+- [Miro 보드](src/evenezer/presentation/web/routes/board_routes.py)에 관심 종목을 배치하고 종목별 리포트를 첨부할 수 있습니다.
 
-의뢰인은 관리할 게 많아지는 걸 원치 않았습니다. 수집 프로그램이 데이터를 쓰고 의뢰인 PC에서는 읽기만 하면 됐기 때문에, 별도 DB 서버를 두지 않고 SQLite 파일을 통째로 전달하기로 했습니다.
+## 왜 DB 파일을 통째로 내려받게 했나
 
-수집 프로그램이 연도별 DB 파일을 Google Drive에 올리면 대시보드가 필요한 연도만 내려받습니다. 매번 Drive에 접속하면 같은 자료를 다시 볼 때도 기다려야 해서, 한 번 확인한 파일은 20분 동안 다시 확인하지 않습니다. 그 사이에 올라온 자료는 수동으로 새로고침해야 바로 볼 수 있습니다.
+외주 후반에 수집 결과를 DB로 옮기면서, 의뢰인 PC에 새 데이터를 어떻게 전달할지 정해야 했습니다. 의뢰인은 설치하고 관리할 게 많아지는 걸 꺼렸습니다. 데이터를 쓰는 쪽은 수집 프로그램뿐이고 대시보드에서는 읽기만 하면 됐습니다.
 
-파일을 통째로 교체하다 보니 새 파일에 문제가 있으면 어제까지 보던 자료도 못 쓰게 됩니다. 그래서 먼저 임시 파일로 받아 SQLite 무결성과 필수 테이블을 확인합니다. 검사를 통과해야 기존 파일을 교체하고, 다운로드나 검사가 실패하면 마지막으로 검증한 파일을 계속 씁니다.
+그래서 수집 프로그램이 연도별 SQLite 파일을 Google Drive에 올리면 대시보드가 필요한 연도만 내려받도록 했습니다. 덕분에 따로 DB 서버를 운영할 일이 없어졌습니다. 대신 종목 하나의 값만 바뀌어도 해당 연도의 파일을 다시 받아야 합니다.
 
-[동기화 코드](src/evenezer/infrastructure/persistence/yearly_db_sync.py) · [실패 상황별 테스트](tests/unit/infrastructure/persistence/test_yearly_db_sync.py) · [DB 동기화 규약](docs/db_ssot_consumer_sync.md)
+이 방식에서 가장 신경 쓴 건 새 파일에 문제가 생겨도 어제까지 보던 자료는 열려야 한다는 점이었습니다. 다운로드한 파일을 바로 덮어쓰지 않고 임시 파일로 열어 SQLite 무결성과 필수 테이블을 확인합니다. 검사를 통과해야 기존 파일을 교체합니다.
 
-## 분기 실적 비교
+[동기화 구현](src/evenezer/infrastructure/persistence/yearly_db_sync.py) · [다운로드 실패와 파일 손상 테스트](tests/unit/infrastructure/persistence/test_yearly_db_sync.py) · [동기화 규약](docs/db_ssot_consumer_sync.md)
 
-영업이익이 적자에서 흑자로 돌아선 종목은 성장률만으로 다른 종목과 비교하기 어렵습니다. 그래서 [실적 조회 API](src/evenezer/presentation/web/routes/financial_routes.py)에서는 기존 흑자 종목과 흑자 전환 종목을 나눠서 보여줍니다. 이전 이익이 0이었다가 양수가 된 종목도 흑자 전환에 넣었습니다.
+## 분기 실적을 비교할 때 주의할 점
 
-직전 분기 실적이 비어 있으면 최대 다섯 분기 전까지 거슬러 올라가 가장 가까운 값을 씁니다. 그래서 종목마다 비교 기준이 되는 분기가 다를 수 있습니다. [실적 비교 코드](src/evenezer/application/services/financial_service.py)
+직전 분기 실적이 비어 있는 종목은 어떻게 비교할지도 정해야 했습니다. 지금은 [이전 다섯 분기 중 가장 가까운 실적](src/evenezer/application/services/financial_service.py)을 가져옵니다. 예를 들어 3분기 실적을 조회할 때 2분기 자료가 없고 1분기 자료가 있다면 1분기 값과 비교합니다. 그래서 같은 순위표 안에서도 종목마다 비교 기간이 다를 수 있습니다.
 
 ## 실행과 테스트
 
