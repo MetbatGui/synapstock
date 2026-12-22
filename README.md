@@ -1,22 +1,64 @@
-# Evenezer (이븐에저)
+# Synapstock
 
-**Evenezer**는 뉴스 데이터와 한국 주식 데이터를 연동하여 주식 시장의 흐름을 마인드맵(Miro)으로 시각화하고 관리하는 통합 마인드맵 오케스트레이터입니다.  
-본 문서는 프로젝트의 인수인계 및 원활한 유지보수를 위해 전체적인 시스템 아키텍처, 환경 구성, 실행 방법 및 개발 컨벤션을 상세하게 정리해 둔 문서입니다.
+**개인 투자자가 국내 주식의 테마별 등락과 분기 실적을 한 곳에서 살펴볼 수 있도록 만든 FastAPI 대시보드입니다.** 종목별 뉴스와 재무 정보를 조회하고, 관심 종목의 관계를 Miro 마인드맵으로 관리할 수 있습니다.
 
----
+- **개발 기간** 2025.10–2026.08 · 개인 투자자 대상 유료 외주
+- **담당 범위** 1인 개발 · 요구사항 정리, 시스템 설계, 구현, 의뢰인 PC 배포 및 운영
+- **주요 기술** Python · FastAPI · WebSocket · SQLite · Google Drive API · Playwright
 
-## 📌 프로젝트 개요 및 주요 기능
+코드와 실행 명령에서 사용하는 `evenezer`는 Synapstock의 내부 패키지 이름입니다.
 
-Evenezer는 한국 주식 시장의 테마, 뉴스, 기업 개황 및 재무 공시 등의 방대한 데이터를 가공하여, Miro 보드 상에 마인드맵 형태로 시각화합니다. 사용자는 웹 UI 및 텔레그램 봇을 통해 오케스트레이터를 제어하고 데이터를 관리할 수 있습니다.
+## 분기 실적에서 흑자 전환 종목 찾기
 
-### 핵심 기능
-- **Miro 보드 연동**: Miro REST API를 활용해 마인드맵 보드 생성, 레이아웃 정렬 및 노드(Node) 상태 업데이트를 자동화합니다.
-- **Google Drive 동기화**: Miro 보드 데이터를 로컬 JSON 백업과 동기화하고 Google Drive 저장소로 업로드/다운로드합니다.
-- **KRX 시장 데이터 수집**: 한국거래소(KRX)로부터 순매수 추이, 주간 변동, 신규 상장, 무상증자, 주식 분할 등의 통계 데이터를 스크래핑하고 가공합니다.
-- **뉴스 아카이빙**: Naver 등 포털 뉴스를 스크래핑(BeautifulSoup, Playwright 활용)하여 주목받는 이슈와 뉴스 데이터를 주식 종목 매칭 키워드 기반으로 아카이빙합니다.
-- **시각화 및 관리 인터페이스**:
-  - **Web UI (FastAPI)**: 실시간 로그 모니터링(WebSocket), 테마별 히트맵 생성, 보드 관리, 재무 정보 조회가 가능한 대시보드를 제공합니다.
-  - **Telegram Bot**: 텔레그램 대화형 인터페이스를 통해 현황을 파악하고 백그라운드 작업을 실행합니다.
+전 분기 영업이익이 적자였던 기업과 이미 흑자였던 기업을 같은 성장률 순위에 놓으면 해석하기 어렵습니다. 대시보드에서는 두 그룹을 따로 조회할 수 있습니다.
+
+```http
+GET /api/financials/top-growers?metric=OPERATING_PROFIT&top_n=10
+```
+
+[FastAPI 라우터](src/evenezer/presentation/web/routes/financial_routes.py)는 기준 분기를 생략하면 최신 분기를 사용합니다. [실적 분석 서비스](src/evenezer/application/services/financial_service.py)는 이전 다섯 분기 중 가장 최근에 값이 있는 분기와 비교합니다. 비교할 값이 없는 종목은 제외합니다.
+
+| 예시 종목 | 비교 분기 영업이익 | 기준 분기 영업이익 | 응답 그룹 |
+| --- | ---: | ---: | --- |
+| 가상 기업 A | 100억 원 | 130억 원 | `normal` · 기존 흑자 |
+| 가상 기업 B | −20억 원 | 30억 원 | `turnaround` · 흑자 전환 |
+
+위 요청에서 `top_n=10`은 그룹별로 최대 10개를 요청하는 옵션입니다. 비교 분기 이익이 0이고 기준 분기 이익이 양수인 경우도 흑자 전환에 포함합니다.
+
+## 의뢰인 PC에서 데이터를 안전하게 갱신하는 방법
+
+의뢰인이 별도 DB 서버를 관리할 필요가 없도록, 수집 프로그램이 발행한 연도별 SQLite 파일을 의뢰인 PC에서 내려받아 읽도록 설계했습니다. 데이터 반영 시점은 파일 발행과 동기화 주기에 따라 달라집니다.
+
+```mermaid
+flowchart LR
+    A[수집 프로그램] -->|연도별 SQLite 발행| B[Google Drive]
+    B -->|변경 시 다운로드| C[임시 파일]
+    C --> D{무결성 및 필수 테이블 검사}
+    D -->|통과| E[로컬 DB 교체]
+    D -->|실패| F[기존 정상 DB 유지]
+    E --> G[FastAPI 대시보드]
+    F --> G
+```
+
+- **파일 손상** · 임시 파일에서 SQLite `PRAGMA integrity_check`와 필수 테이블 검사를 통과한 경우에만 기존 파일을 교체합니다.
+- **다운로드 실패** · 검증된 로컬 파일이 있으면 이전 데이터를 사용합니다. 사용할 파일이 없으면 동기화 함수가 `None`을 반환합니다.
+- **반복 조회** · 원격 파일의 변경 여부를 확인한 뒤 20분 동안 재확인을 생략합니다. 강제 갱신 시에는 즉시 확인합니다.
+
+[동기화 구현](src/evenezer/infrastructure/persistence/yearly_db_sync.py) · [장애 시나리오 테스트](tests/unit/infrastructure/persistence/test_yearly_db_sync.py) · [데이터 동기화 규약](docs/db_ssot_consumer_sync.md)
+
+## 외부 계정 없이 핵심 로직 검증하기
+
+저장소 루트에서 uv로 실적 분석과 DB 동기화 단위 테스트를 실행할 수 있습니다.
+
+```bash
+uv run --frozen pytest tests/unit/application/services/test_financial_service.py tests/unit/infrastructure/persistence/test_yearly_db_sync.py
+```
+
+## 웹 대시보드와 연동 기능
+
+- [FastAPI 서버](src/evenezer/presentation/web/server.py)에서 테마별 히트맵을 제공하고 WebSocket(`/ws/logs`)으로 작업 로그를 전달합니다.
+- 종목별 키워드로 관련 뉴스를 모으고 Miro 보드의 종목 배치와 상태를 갱신합니다.
+- Telegram 봇에서 작업을 실행하고 진행 상황을 확인할 수 있습니다.
 
 ---
 
