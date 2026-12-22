@@ -1,3 +1,7 @@
+# Synapstock 설치 및 개발 환경
+
+> 운영 환경을 인수한 개발자를 위한 문서입니다. 실제 인증 정보와 운영 데이터는 의뢰인이 보관하며 저장소에 포함되지 않습니다. 계정 없이 확인하려면 [단위 테스트](../README.md#단위-테스트)를 참고하세요.
+
 ## 🏗️ 시스템 아키텍처 (Architecture)
 
 Evenezer는 관심사 분리와 점진적 확장을 위해 **클린/헥사고날 아키텍처(Clean/Hexagonal Architecture)** 구조를 채택하고 있습니다. 소스 코드는 크게 4개의 계층으로 구분됩니다.
@@ -49,8 +53,8 @@ src/evenezer/
 ## 📂 디렉토리 구조 (Directory Layout)
 
 ```
-mindmap/
-├── .env.example            # 환경변수 템플릿 파일
+synapstock/
+├── .env                    # 로컬 환경 설정 (저장소에서 제외)
 ├── CLAUDE.md               # 클로드 에이전트 가이드용 축약 문서
 ├── Dockerfile              # 도커 컨테이너 빌드 파일
 ├── docker-compose.yml      # 도커 컴포즈 실행 정의
@@ -66,6 +70,7 @@ mindmap/
 │   ├── financial_statements/ # DART API / 로컬 캐싱된 기업 재무제표 JSON
 │   └── statistics/         # 순매수, 주식 분할, 신규 상장 등 도메인별 수집된 통계 데이터
 ├── secrets/                # Google Drive API OAuth 인증 토큰 및 Credential 파일 디렉토리
+│   ├── token.json          # Google Drive 접근 토큰 (저장소에서 제외)
 │   └── client_secret.json  # 구글 클라우드 콘솔에서 발급받은 클라이언트 시크릿 파일
 ├── src/                    # 어플리케이션 소스 코드
 ├── tests/                  # 전체 테스트 코드
@@ -122,6 +127,9 @@ WISE_REPORT_PASSWORD=your_wise_report_password
 ### 2. 구글 인증 정보 설정 (Secrets)
 Google Drive API와의 통신을 위하여 Google Cloud Console에서 OAuth 2.0 클라이언트 정보를 생성하고 JSON으로 다운로드받아 다음 경로에 위치시켜야 합니다.
 - `secrets/client_secret.json`
+- `secrets/token.json` (해당 Drive에 접근할 수 있는 계정의 OAuth 토큰)
+
+[Drive 초기화 코드](../src/evenezer/infrastructure/container.py)는 `token.json`이 없으면 Drive 연결을 건너뜁니다. 클라이언트 파일만으로는 운영 자료를 내려받을 수 없습니다.
 
 ---
 
