@@ -17,40 +17,51 @@
 
 ## 시스템 구성
 
-[일별 수급](https://github.com/MetbatGui/krx-auto-crawling)과 [재무제표](https://github.com/MetbatGui/dart-fss-extractor)를 수집하는 프로그램은 저장소를 따로 뒀습니다. 여기에는 의뢰인 PC에서 실행하는 웹 서버와 텔레그램 봇이 있습니다.
+수급, 공시, 실적 자료는 각각 따로 수집했습니다. 수집 프로그램이 구글 드라이브에 올려 둔 파일을 의뢰인 PC에서 내려받아 한 화면에서 조회하는 쪽이 Synapstock입니다.
 
 ```mermaid
 flowchart TB
-    subgraph collectors["외부 수집 프로그램"]
-        K["krx-auto-crawling"]
-        D["dart-fss-extractor"]
+    subgraph sources["자료를 수집하는 프로젝트"]
+        K["krx-auto-crawling · 수급<br/>weekly_gainers · 등락률"]
+        C["ceiling-tracker · 상한가<br/>new_stock_crawler · IPO"]
+        D["dart-fss-extractor<br/>재무제표"]
+        X["issue-tracker<br/>stock-split-extractor"]
     end
-    subgraph services["외부 서비스"]
-        G[("Google Drive")]
-        M["Miro API"]
-        T["Telegram API"]
-    end
-    K -->|연도별 수급 DB| G
-    D -->|재무제표 DB| G
+    K -->|SQLite| G[("Google Drive")]
+    C -->|SQLite| G
+    D -->|SQLite · Excel| G
+    X -->|Excel| G
     subgraph pc["의뢰인 PC · Synapstock"]
         W["FastAPI 웹 서버"]
-        L[("SQLite 사본")]
+        L[("로컬 DB · 엑셀")]
         B["텔레그램 봇"]
-        F[("로컬 보드 파일")]
         U["브라우저"]
-        U <-->|HTTP · WebSocket| W
+        F[("보드 파일")]
         W <-->|갱신 · 조회| L
+        W <-->|HTTP · WebSocket| U
         W <-->|보드 편집| F
         B -->|종목 검색| F
     end
     G <--> W
-    M <--> W
-    T <--> B
+    M["Miro API"] <--> W
+    T["Telegram API"] <--> B
     classDef app fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef store fill:#ccfbf1,stroke:#0f766e,color:#134e4a
     class W,B app
     class L,F,G store
 ```
+
+| 수집 프로젝트 | 전달하는 파일 | Synapstock에서 읽는 곳 |
+| --- | --- | --- |
+| [krx-auto-crawling](https://github.com/MetbatGui/krx-auto-crawling/blob/main/src/infra/adapters/storage/drive_sync.py#L74-L101) | `market_data_{year}.db` | [일별 수급](src/evenezer/application/services/ranking_service.py) |
+| [weekly_gainers](https://github.com/MetbatGui/weekly_gainers/blob/master/src/infra/storage/sqlite_repository.py#L186-L197) | `db/weekly/{year}.db`, `db/monthly/{year}.db` | [주간·월간 등락률](src/evenezer/infrastructure/persistence/weekly_change_db_sync.py) |
+| [ceiling-tracker](https://github.com/MetbatGui/ceiling-tracker/blob/master/src/infrastructure/db_sync.py#L107-L118) | 상한가 폴더의 `db/{year}.db` | [상한가](src/evenezer/application/services/ceiling_analysis_service.py) |
+| [new_stock_crawler](https://github.com/MetbatGui/new_stock_crawler/blob/master/src/interface/cli/drive_sync.py#L100-L112) | 신규 상장 폴더의 `db/{year}.db` | [신규 상장](src/evenezer/application/services/new_listing_service.py) |
+| [dart-fss-extractor](https://github.com/MetbatGui/dart-fss-extractor/blob/master/src/core/services/config_sync.py#L16-L17) | `financial_statements.db`, `재무제표.xlsx` | [분기 실적과 보드 위젯](src/evenezer/infrastructure/container.py#L115-L133) |
+| [issue-tracker](https://github.com/MetbatGui/issue-tracker/blob/master/src/application/bonus_services.py#L57-L122) | `무상증자.xlsx` | [무상증자 공시](src/evenezer/application/services/disclosure_analysis_service.py) |
+| [stock-split-extractor](https://github.com/MetbatGui/stock-split-extractor/blob/master/src/application/service.py#L218-L220) | `액면분할(YYYY년).xlsx` | [액면분할 공시](src/evenezer/application/services/stock_split_sync_service.py) |
+
+히트맵은 [krx-heatmap](https://github.com/MetbatGui/krx-heatmap/blob/master/src/presentation/visualizer.py)의 시각화 코드를 [이 저장소로 옮겨](src/evenezer/presentation/web/routes/heatmap/visualizer.py) 사용했습니다. 히트맵을 보려고 별도 프로그램을 실행할 필요는 없습니다.
 
 ### 수집한 자료를 의뢰인 PC로 보내는 방법
 
